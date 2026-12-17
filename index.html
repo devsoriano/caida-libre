@@ -31,7 +31,12 @@ button{font-family:inherit;cursor:pointer}
 button:focus-visible{outline:3px solid var(--saf);outline-offset:2px}
 .ic{flex:none;width:44px;height:44px;border-radius:12px;border:0;background:var(--glaze);color:var(--cob);display:grid;place-items:center;box-shadow:0 3px 0 var(--glaze2);touch-action:manipulation}
 .ic svg{width:22px;height:22px}
-#play{flex:1;min-height:0;display:grid;grid-template-columns:var(--sd) minmax(0,1fr) var(--sd);grid-template-rows:minmax(0,1fr);gap:10px;position:relative;--sd:clamp(60px,18vw,100px)}
+#play{flex:1;min-height:0;display:grid;grid-template-areas:"l b r";grid-template-columns:var(--sd) minmax(0,1fr) var(--sd);grid-template-rows:minmax(0,1fr);gap:10px;position:relative;--sd:clamp(60px,18vw,100px)}
+.l{grid-area:l}.r{grid-area:r}#bw{grid-area:b}
+#play.strip{grid-template-areas:"l r" "b b";grid-template-columns:auto minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);gap:8px 14px}
+#play.strip .side{flex-direction:row;align-items:flex-end;gap:14px;padding-top:0}
+#play.strip .l>div:first-child{width:72px}#play.strip .r>div{flex:1;min-width:0}
+#play.strip .stat b{font-size:20px;line-height:44px}
 .side{display:flex;flex-direction:column;gap:14px;padding-top:8px}
 .lab{font-size:13px;color:var(--mut);font-weight:500;margin-bottom:5px;white-space:nowrap}
 .box{display:block;width:100%;background:var(--well);border:3px solid var(--glaze);border-radius:10px}
@@ -81,6 +86,14 @@ details h3{font-size:14px;margin:10px 0 2px;color:var(--card)}
 details ul{margin:0;padding-left:18px}
 details li{margin:3px 0}
 @media (prefers-reduced-motion:reduce){#pop.go{animation-name:popf}.k{transition:none}}
+@media (orientation:landscape) and (max-height:600px){
+#app{max-width:none;display:grid;grid-template-columns:auto minmax(0,1fr) auto;grid-template-rows:auto auto minmax(0,1fr) auto;grid-template-areas:"t pl pz" "s pl ." "mi pl ." "lc pl rc";gap:8px 18px}
+header,#pad{display:contents}
+h1{grid-area:t}#sc{grid-area:s;text-align:left}#pz{grid-area:pz;justify-self:end}
+#play{grid-area:pl}
+.mid{grid-area:mi;align-self:end;justify-self:center}
+#pad>.cl:first-child{grid-area:lc}#pad>.cl:last-child{grid-area:rc}
+}
 @media (max-height:600px){#pad{--k:46px}.k svg{width:22px;height:22px}h1{font-size:18px}#sc b{font-size:22px}}
 </style>
 </head>
@@ -93,7 +106,7 @@ details li{margin:3px 0}
   </header>
 
   <main id="play">
-    <div class="side">
+    <div class="side l">
       <div><div class="lab">Guardada</div><canvas id="hold" class="box" aria-label="Pieza guardada. Toca para guardar"></canvas></div>
       <div class="stat"><div class="lab">Nivel</div><b id="lvl">1</b></div>
       <div class="stat"><div class="lab">Líneas</div><b id="lns">0</b></div>
@@ -102,7 +115,7 @@ details li{margin:3px 0}
       <canvas id="cv" role="img" aria-label="Tablero de juego"></canvas>
       <div id="pop" aria-live="polite"><span id="popA"></span><span id="popB"></span></div>
     </div>
-    <div class="side">
+    <div class="side r">
       <div><div class="lab">Siguientes</div><canvas id="next" class="box" aria-label="Siguientes piezas"></canvas></div>
     </div>
 
@@ -178,7 +191,7 @@ const ls={get(k,d){try{const v=localStorage.getItem('caida.'+k);return v==null?d
 let S=null,best=0,snd=true,startLv=1,ac=null,newRec=false;
 let fall=0,lockT=0,resets=0,lowY=0,lastRot=false,kick=0,clearing=null,soft=false,hor=null;
 const held={L:0,R:0};
-let c=24,fw=5,m=14,dpr=1;
+let c=24,fw=5,m=14,mh=14,mn=14,nN=5,strip=false,dpr=1;
 const tiles=new Map();
 
 const emptyRow=()=>Array(COLS).fill(0);
@@ -326,19 +339,32 @@ function drawSide(){
   hx.setTransform(dpr,0,0,dpr,0,0);hx.clearRect(0,0,hw,hh);
   nx.setTransform(dpr,0,0,dpr,0,0);nx.clearRect(0,0,nw,nh);
   if(!S)return;
-  if(S.hold)mini(hx,S.hold,hw/2,hh/2,m,S.holdUsed?.3:1);
-  for(let i=0;i<5;i++)mini(nx,S.queue[i],nw/2,(i+.5)*nh/5,i?Math.round(m*.85):m,i?.85:1);
+  if(S.hold)mini(hx,S.hold,hw/2,hh/2,mh,S.holdUsed?.3:1);
+  for(let i=0;i<nN;i++){const s=i?Math.round(mn*.85):mn,a=i?.85:1;if(strip)mini(nx,S.queue[i],(i+.5)*nw/nN,nh/2,s,a);else mini(nx,S.queue[i],nw/2,(i+.5)*nh/5,s,a)}
 }
+// Largest cell for a board area of w x h (10 x 20 plus the peek row and the frame)
+function cellFor(w,h){const c0=Math.floor(Math.min(w/10.4,h/21.2)),f=Math.max(3,Math.round(c0*.2));return Math.floor(Math.min((w-2*f)/10,(h-f)/21))}
 function layout(){
   dpr=Math.min(window.devicePixelRatio||1,3);
+  // Pick the arrangement that gives the bigger board: panels beside it, or in a row above it
+  const pw=play.clientWidth,ph=play.clientHeight,sd=Math.min(100,Math.max(60,innerWidth*.18));
+  const want=cellFor(pw,ph-76)>cellFor(pw-2*sd-20,ph)+1;
+  if(want!==strip){strip=want;play.classList.toggle('strip',strip)}
   const w=bw.clientWidth,h=bw.clientHeight;
   const c0=Math.floor(Math.min(w/10.4,h/21.2));fw=Math.max(3,Math.round(c0*.2));
   c=Math.max(8,Math.floor(Math.min((w-2*fw)/10,(h-fw)/21)));
   const W=10*c+2*fw,Hh=21*c+fw;
   cv.width=Math.round(W*dpr);cv.height=Math.round(Hh*dpr);cv.style.width=W+'px';cv.style.height=Hh+'px';
-  m=Math.max(6,Math.floor(hc.clientWidth/4.4));
-  hc.style.height=Math.round(m*2.6+6)+'px';
-  nc.style.height=Math.min(Math.round(m*11.5+6),Math.max(60,h-30))+'px';
+  if(strip){
+    hc.style.height=nc.style.height='44px';
+    mh=Math.max(6,Math.min(Math.floor(hc.clientWidth/4.6),14));
+    nN=Math.max(3,Math.min(5,Math.floor(nc.clientWidth/40)));
+    mn=Math.max(6,Math.min(Math.floor(nc.clientWidth/nN/4.4),14));
+  }else{
+    m=Math.max(6,Math.floor(hc.clientWidth/4.4));mh=mn=m;nN=5;
+    hc.style.height=Math.round(m*2.6+6)+'px';
+    nc.style.height=Math.min(Math.round(m*11.5+6),Math.max(60,h-30))+'px';
+  }
   for(const k of[hc,nc]){k.width=Math.round(k.clientWidth*dpr);k.height=Math.round(k.clientHeight*dpr)}
   tiles.clear();draw();
 }
@@ -473,7 +499,7 @@ $('lvUp').addEventListener('click',()=>setLv(startLv+1));
 document.addEventListener('visibilitychange',()=>{if(document.hidden)pause()});
 addEventListener('blur',pause);
 
-const ro=new ResizeObserver(layout);ro.observe(bw);ro.observe(hc);
+const play=$('play'),ro=new ResizeObserver(layout);ro.observe(play);ro.observe(bw);ro.observe(hc);
 
 let last=performance.now();
 function frame(now){
@@ -500,6 +526,6 @@ const hot=window.claude?.hot;
 hot?.ready?hot.ready(start):start(hot?.data??{});
 }
 </script>
-<script>if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}))</script>
+<script>if('serviceWorker' in navigator){const had=!!navigator.serviceWorker.controller;let done=false;addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));navigator.serviceWorker.addEventListener('controllerchange',()=>{const go=document.getElementById('go');if(had&&!done&&go&&go.offsetParent){done=true;location.reload()}})}</script>
 </body>
 </html>
